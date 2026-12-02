@@ -181,7 +181,14 @@ class Inspector {
 
   renderResult(store) {
     if (store.loading) {
-      return renderMessage("Loading...");
+      return (
+        <div className="dock-loading" attributes={{ role: "status" }}>
+          <span className="dock-loading-icon" attributes={{ "aria-hidden": "true" }}>
+            <span className="icon icon-microscope" />
+          </span>
+          <span>Loading inspection…</span>
+        </div>
+      );
     }
     if (store.error) {
       return renderMessage(<span className="text-error">{store.error}</span>);
@@ -223,7 +230,11 @@ class Inspector {
           >
             <background-tips>
               <ul className="centered background-message">
-                <li>No kernel running</li>
+                <li>
+                  {this.session.provider === null
+                    ? "Kernel service unavailable"
+                    : "No kernel running"}
+                </li>
               </ul>
             </background-tips>
           </div>

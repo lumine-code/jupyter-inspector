@@ -470,7 +470,9 @@ describe("inspector panel", () => {
     store.loading = true;
     flush(component);
     expect(empty()).toBeNull();
-    expect(component.element.querySelector(".inspector-message").textContent).toBe("Loading...");
+    expect(component.element.querySelector(".dock-loading").textContent).toBe(
+      "Loading inspection…",
+    );
     store.loading = false;
     store.setError("Inspection failed");
     flush(component);

@@ -27,7 +27,8 @@ describe("inspector service replacement", () => {
     expect(pane.destroyed).not.toBe(true);
     expect(pane.component.session.provider).toBe(next);
     replacement.dispose();
-    expect(pane.destroyed).toBe(true);
+    expect(pane.destroyed).not.toBe(true);
+    expect(pane.component.session.provider).toBeNull();
   });
 
   it("keeps the newer output renderer when the old one detaches", () => {
