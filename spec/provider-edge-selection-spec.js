@@ -1,4 +1,4 @@
-const { CompositeDisposable, Disposable } = require("lumine");
+const { CompositeDisposable, Disposable, Emitter } = require("lumine");
 const { recordRequest, createOutputAccumulator } = require("./request-fixture");
 describe("jupyter-inspector surviving service connections", () => {
   let editor, pane, leases, kernel;
@@ -89,10 +89,12 @@ describe("jupyter-inspector surviving service connections", () => {
     provide("jupyter.kernel", service);
     const latest = provide("jupyter.kernel", service);
     provide("jupyter.context", context());
-    await run();
+    const item = await run();
+    const store = item.component.session.storeFor();
     latest.dispose();
     await flush();
     await run();
+    expect(item.component.session.storeFor()).toBe(store);
   });
   it("restores the surviving kernel provider after its replacement retires", async () => {
     provide("jupyter.kernel", provider());
@@ -166,6 +168,57 @@ describe("jupyter-inspector surviving service connections", () => {
     expect(previous).toHaveBeenCalledOnceWith(editor);
     expect(retiring).not.toHaveBeenCalled();
     expect(kernel.requests.map(({ specification }) => specification.code)).toEqual(["value"]);
+  });
+  it("reconciles the kernel before an inspect command enters a retiring provider's cleanup", async () => {
+    provide("jupyter.kernel", provider());
+    provide("jupyter.context", context());
+    const retiring = makeKernel("retiring");
+    const hub = lumine.packages.serviceHub;
+    const publications = { registrations: new CompositeDisposable() };
+    leases.push(publications.registrations);
+    let command, prompt, stalePrompt;
+    leases.push(
+      hub.consume(
+        "spec.before-inspector-kernel",
+        "1.0.0",
+        () =>
+          new Disposable(() => {
+            stalePrompt = lumine.commands.dispatch(prompt, "core:confirm");
+            command = lumine.commands.dispatch(editor.element, "jupyter-inspector:inspect");
+          }),
+      ),
+    );
+    hub.provideForActivation("spec.before-inspector-kernel", { "1.0.0": {} }, publications);
+    hub.provideForActivation("jupyter.kernel", { "1.0.0": provider(retiring) }, publications);
+    const item = await run(retiring);
+    prompt = item.element.querySelector("lumine-text-editor.inspector-expression");
+    const accepted = retiring.requests.length;
+
+    publications.registrations.dispose();
+    await Promise.all([command, stalePrompt]);
+
+    expect(kernel.requests.map(({ specification }) => specification.code)).toEqual(["value"]);
+    expect(retiring.requests.length).toBe(accepted);
+  });
+
+  it("keeps the rebound kernel when an earlier provider callback survives an emitter snapshot", async () => {
+    const events = new Emitter();
+    leases.push(events);
+    const changed = () => {
+      const replacement = provide("jupyter.kernel", provider(makeKernel("temporary")));
+      replacement.dispose();
+    };
+    leases.push(events.on("change", changed));
+    provide("jupyter.kernel", {
+      ...provider(),
+      onDidChangeKernel: (callback) => events.on("change", callback),
+    });
+    provide("jupyter.context", context());
+    const item = await run();
+
+    events.emit("change", makeKernel("stale"));
+
+    expect(item.component.session.kernel).toBe(kernel);
   });
   it("keeps ordinary latest live providers and their actual command results", async () => {
     const first = provide("jupyter.kernel", provider(makeKernel("previous")));
