@@ -1,4 +1,4 @@
-const { Disposable } = require("lumine");
+const { CompositeDisposable, Disposable } = require("lumine");
 const { recordRequest, createOutputAccumulator } = require("./request-fixture");
 describe("jupyter-inspector surviving service connections", () => {
   let editor, pane, leases, kernel;
@@ -133,6 +133,39 @@ describe("jupyter-inspector surviving service connections", () => {
     const latest = provide("jupyter.context", service);
     latest.dispose();
     await run();
+  });
+  it("uses the live context for an inspect command dispatched during provider cleanup", async () => {
+    provide("jupyter.kernel", provider());
+    const previous = jasmine.createSpy("live expression").and.returnValue("value");
+    const retiring = jasmine.createSpy("retired expression").and.returnValue("retired");
+    provide("jupyter.context", { getExpressionAtCursor: previous });
+    const hub = lumine.packages.serviceHub;
+    const publications = { registrations: new CompositeDisposable() };
+    leases.push(publications.registrations);
+    let command;
+    leases.push(
+      hub.consume(
+        "spec.before-inspector-context",
+        "1.0.0",
+        () =>
+          new Disposable(() => {
+            command = lumine.commands.dispatch(editor.element, "jupyter-inspector:inspect");
+          }),
+      ),
+    );
+    hub.provideForActivation("spec.before-inspector-context", { "1.0.0": {} }, publications);
+    hub.provideForActivation(
+      "jupyter.context",
+      { "1.0.0": { getExpressionAtCursor: retiring } },
+      publications,
+    );
+
+    publications.registrations.dispose();
+    await command;
+
+    expect(previous).toHaveBeenCalledOnceWith(editor);
+    expect(retiring).not.toHaveBeenCalled();
+    expect(kernel.requests.map(({ specification }) => specification.code)).toEqual(["value"]);
   });
   it("keeps ordinary latest live providers and their actual command results", async () => {
     const first = provide("jupyter.kernel", provider(makeKernel("previous")));
