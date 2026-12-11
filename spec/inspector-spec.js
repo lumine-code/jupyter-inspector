@@ -422,9 +422,13 @@ describe("inspector session", () => {
   });
 });
 describe("inspector result text rendering", () => {
-  afterEach(() => outputRenderer.set(null));
+  let renderer;
+  afterEach(() => {
+    renderer?.dispose();
+    renderer = null;
+  });
   it("colours and truncates through jupyter.output when the service is there", async () => {
-    outputRenderer.set({
+    renderer = outputRenderer.consume({
       truncateOutput: (text) => ({
         text: text.slice(0, 4),
         truncated: true,

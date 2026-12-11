@@ -120,13 +120,50 @@ describe("jupyter-inspector surviving service connections", () => {
   it("restores the surviving renderer for the actual displayed result", async () => {
     provide("jupyter.kernel", provider());
     provide("jupyter.context", context());
-    provide("jupyter.output", output("first:"));
+    const first = provide("jupyter.output", output("first:"));
     const latest = provide("jupyter.output", output("second:"));
     await run();
     expect(pane.element.textContent).toContain("second:docs");
     latest.dispose();
     await flush();
     expect(pane.element.textContent).toContain("first:docs");
+    first.dispose();
+    await flush();
+    expect(pane.element.querySelector(".inspector-text").textContent).toBe("docs");
+  });
+  it("renders through the live output provider during earlier activation cleanup", async () => {
+    provide("jupyter.kernel", provider());
+    provide("jupyter.context", context());
+    provide("jupyter.output", output("live:"));
+    const retiring = output("retiring:");
+    const renderRetired = spyOn(retiring, "ansiNodes").and.callThrough();
+    const hub = lumine.packages.serviceHub;
+    const publications = { registrations: new CompositeDisposable() };
+    leases.push(publications.registrations);
+    let textDuringCleanup;
+    leases.push(
+      hub.consume(
+        "spec.before-inspector-output",
+        "1.0.0",
+        () =>
+          new Disposable(() => {
+            require("@lumine-code/etch").updateSync(pane.component);
+            textDuringCleanup = pane.element.querySelector(".inspector-text").textContent;
+          }),
+      ),
+    );
+    hub.provideForActivation("spec.before-inspector-output", { "1.0.0": {} }, publications);
+    hub.provideForActivation("jupyter.output", { "1.0.0": retiring }, publications);
+    await run();
+    expect(pane.element.textContent).toContain("retiring:docs");
+    renderRetired.calls.reset();
+
+    publications.registrations.dispose();
+
+    expect(textDuringCleanup).toBe("live:docs");
+    expect(renderRetired).not.toHaveBeenCalled();
+    await flush();
+    expect(pane.element.textContent).toContain("live:docs");
   });
   it("retains the real command editor's context after its newest shared connection retires", async () => {
     provide("jupyter.kernel", provider());
