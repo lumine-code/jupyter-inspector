@@ -531,6 +531,29 @@ describe("inspector panel", () => {
 describe("inspector pane", () => {
   const InspectorPane = require("../lib/inspector-pane");
 
+  jasmine.itWithDocumentFocus(
+    "leaves newer focus alone and cancels a pending handoff on close",
+    async () => {
+      const pane = new InspectorPane(fakeSession(new InspectorStore(fakeKernel())), () => {});
+      try {
+        const other = document.createElement("button");
+        jasmine.attachToDOM(pane.element);
+        jasmine.attachToDOM(other);
+        pane.element.focus();
+        expect(pane.focusFrame.pending).toBeTrue();
+        other.focus();
+        await window.waitForFrames(() => !pane.focusFrame.pending);
+        expect(document.activeElement).toBe(other);
+        pane.element.focus();
+        expect(pane.focusFrame.pending).toBeTrue();
+        pane.destroy();
+        expect(pane.focusFrame.pending).toBeFalse();
+      } finally {
+        pane.destroy();
+      }
+    },
+  );
+
   // Losing the kernel service destroys the item directly rather than through
   // `pane.destroyItem`, and a pane only drops an item that tells it so.
   it("leaves no tab behind when destroyed directly", async () => {
