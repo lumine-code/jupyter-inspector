@@ -14,6 +14,7 @@ const {
   selectAsset,
   downloadArchive,
   removeOwnedStaging,
+  WINDOWS_EXTRACT_COMMAND,
   WINDOWS_BOOTSTRAP_COMMAND,
   reportWindowsInstallerFailure,
   preparePython,
@@ -555,6 +556,17 @@ for (const platform of ["win32", "linux", "darwin"]) {
         } else {
           calls.push("extract");
           assert.equal(command, platform === "win32" ? "powershell" : "tar");
+          if (platform === "win32") {
+            assert.deepEqual(args, [
+              "-NoProfile",
+              "-NonInteractive",
+              "-Command",
+              WINDOWS_EXTRACT_COMMAND,
+            ]);
+            const { LUMINE_PYTHON_ARCHIVE: archive, LUMINE_PYTHON_PAYLOAD: payload } = options.env;
+            assert.equal(path.dirname(archive), path.dirname(payload));
+            assert.deepEqual(fs.readdirSync(payload), []);
+          }
         }
       },
     });
@@ -564,6 +576,42 @@ for (const platform of ["win32", "linux", "darwin"]) {
     assert.deepEqual(fs.readdirSync(cache.temp), []);
   });
 }
+
+test("Windows extracts a ZIP into the existing payload directory without the Archive module", (t) => {
+  if (process.platform !== "win32") return;
+  const root = fixture(t);
+  const source = path.join(root, "zip source");
+  const archive = path.join(root, "archive [fixture].zip");
+  const payload = path.join(root, "payload [fixture]");
+  fs.mkdirSync(source);
+  fs.mkdirSync(payload);
+  fs.writeFileSync(path.join(source, "setup.ps1"), "# Official setup script fixture\n");
+  const env = {
+    ...process.env,
+    PSModulePath: path.join(root, "unused modules"),
+    LUMINE_PYTHON_SOURCE: source,
+    LUMINE_PYTHON_ARCHIVE: archive,
+    LUMINE_PYTHON_PAYLOAD: payload,
+  };
+  delete env.CI;
+  for (const command of [
+    "$ErrorActionPreference = 'Stop'; Add-Type -AssemblyName System.IO.Compression.FileSystem; " +
+      "[System.IO.Compression.ZipFile]::CreateFromDirectory($env:LUMINE_PYTHON_SOURCE, $env:LUMINE_PYTHON_ARCHIVE)",
+    WINDOWS_EXTRACT_COMMAND,
+  ]) {
+    const result = spawnSync("powershell", ["-NoProfile", "-NonInteractive", "-Command", command], {
+      env,
+      windowsHide: true,
+      encoding: "utf8",
+    });
+    assert.ifError(result.error);
+    assert.equal(result.status, 0, result.stderr);
+  }
+  assert.equal(
+    fs.readFileSync(path.join(payload, "setup.ps1"), "utf8"),
+    "# Official setup script fixture\n",
+  );
+});
 
 test("a successful bootstrap process cannot manufacture a complete cache implicitly", async (t) => {
   const cache = runner(t, "win32");

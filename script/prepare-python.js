@@ -195,6 +195,9 @@ function removeOwnedStaging(owned, tempRoot) {
   fs.rmSync(realOwned, { recursive: true, force: true });
 }
 
+const WINDOWS_EXTRACT_COMMAND =
+  "$ErrorActionPreference = 'Stop'; Add-Type -AssemblyName System.IO.Compression.FileSystem; " +
+  "[System.IO.Compression.ZipFile]::ExtractToDirectory($env:LUMINE_PYTHON_ARCHIVE, $env:LUMINE_PYTHON_PAYLOAD)";
 const WINDOWS_BOOTSTRAP_COMMAND =
   "try { & './setup.ps1' } catch { [Console]::Error.WriteLine(('Official Python native installer exit code: {0}' -f $LASTEXITCODE)); throw }";
 
@@ -303,18 +306,10 @@ async function preparePython({
     await download(asset, archive, { fetch, signal, token: env.GITHUB_TOKEN });
     signal?.throwIfAborted();
     if (platform === "win32") {
-      run(
-        "powershell",
-        [
-          "-NoProfile",
-          "-NonInteractive",
-          "-Command",
-          "Expand-Archive -LiteralPath $env:LUMINE_PYTHON_ARCHIVE -DestinationPath $env:LUMINE_PYTHON_PAYLOAD",
-        ],
-        {
-          env: { ...env, LUMINE_PYTHON_ARCHIVE: archive, LUMINE_PYTHON_PAYLOAD: payload },
-        },
-      );
+      // The pinned ZIP can be expanded without importing the runner's Archive module.
+      run("powershell", ["-NoProfile", "-NonInteractive", "-Command", WINDOWS_EXTRACT_COMMAND], {
+        env: { ...env, LUMINE_PYTHON_ARCHIVE: archive, LUMINE_PYTHON_PAYLOAD: payload },
+      });
     } else {
       run("tar", ["-xzf", archive, "-C", payload], { env });
     }
@@ -361,6 +356,7 @@ module.exports = {
   downloadArchive,
   cacheReady,
   removeOwnedStaging,
+  WINDOWS_EXTRACT_COMMAND,
   WINDOWS_BOOTSTRAP_COMMAND,
   reportWindowsInstallerFailure,
   preparePython,
