@@ -161,6 +161,10 @@ class Inspector {
       }),
     );
 
+    // Older cores bind arrows as well and would compete with Inspector shortcuts.
+    if (typeof lumine.scrollbars.createPageScroller === "function") {
+      this.disposables.add(lumine.scrollbars.bindNavigation(this.refs.body, { stepsOnly: true }));
+    }
     this.watchCurrentKernel();
   }
 
@@ -224,6 +228,7 @@ class Inspector {
         <div className="inspector-panel">
           <div
             className="inspector-body panel-empty-state"
+            key="body"
             ref="body"
             tabIndex={0}
             attributes={{ "data-scrollbar": "auto" }}
@@ -258,6 +263,7 @@ class Inspector {
         </div>
         <div
           className={`inspector-body${!store.loading && !store.error && store.text == null ? " panel-empty-state" : ""}`}
+          key="body"
           ref="body"
           tabIndex={0}
           attributes={{ "data-scrollbar": "auto" }}

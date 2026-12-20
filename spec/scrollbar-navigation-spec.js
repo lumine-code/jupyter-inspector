@@ -49,6 +49,45 @@ describe("Inspector scrollbar navigation", () => {
     events?.dispose();
   });
 
+  it("uses normal and precise steps in the result body without binding the expression editor", async () => {
+    const body = pane.element.querySelector(".inspector-body");
+    const expression = pane.element.querySelector(".inspector-expression");
+    lumine.config.set("editor.smoothScrolling", false);
+    expect(lumine.commands.canDispatch(expression, "core:scroll-down")).toBeFalse();
+    await lumine.commands.dispatch(body, "core:scroll-down");
+    expect(body.scrollTop).toBeNear(body.clientHeight / 4);
+    await lumine.commands.dispatch(body, "core:scroll-up-precisely");
+    expect(body.scrollTop).toBeNear((3 * body.clientHeight) / 16);
+  });
+
+  it("keeps Inspector arrow scrolling on cores without shared scroll steps", () => {
+    const scrollbars = lumine.scrollbars;
+    const original = Object.getOwnPropertyDescriptor(scrollbars, "createPageScroller");
+    const bind = spyOn(scrollbars, "bindNavigation").and.callThrough();
+    Object.defineProperty(scrollbars, "createPageScroller", {
+      value: undefined,
+      configurable: true,
+    });
+    let legacyPane;
+    try {
+      legacyPane = new InspectorPane({
+        storeFor: () => store,
+        onDidChangeCurrentKernel: () => ({ dispose() {} }),
+      });
+      pane.element.parentElement.append(legacyPane.element);
+      const body = legacyPane.element.querySelector(".inspector-body");
+      body.style.cssText = "height:64px;overflow:auto;line-height:20px;white-space:pre";
+
+      expect(bind).not.toHaveBeenCalled();
+      lumine.commands.dispatch(body, "jupyter-inspector:scroll-down");
+      expect(body.scrollTop).toBe(60);
+    } finally {
+      legacyPane?.destroy();
+      if (original) Object.defineProperty(scrollbars, "createPageScroller", original);
+      else delete scrollbars.createPageScroller;
+    }
+  });
+
   async function focusForKeyboard(element) {
     await ipcRenderer.invoke("lumine:window", "focus");
     await window.waitForFrames(() => document.hasFocus(), {
