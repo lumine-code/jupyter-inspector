@@ -163,7 +163,9 @@ class Inspector {
 
     // Older cores bind arrows as well and would compete with Inspector shortcuts.
     if (typeof lumine.scrollbars.createPageScroller === "function") {
-      this.disposables.add(lumine.scrollbars.bindNavigation(this.refs.body, { stepsOnly: true }));
+      this.disposables.add(
+        lumine.scrollbars.bindNavigation(this.refs.body, { wheel: true, stepsOnly: true }),
+      );
     }
     this.watchCurrentKernel();
   }
