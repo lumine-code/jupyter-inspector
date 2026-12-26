@@ -20,14 +20,7 @@ describe("inspector expression autocomplete service lifecycle", () => {
     const subscription = new Disposable();
     const service = t.mock.fn(() => subscription);
     consumer.consume(service);
-    assert.ok(
-      service.mock.calls.some((call) =>
-        require("node:util").isDeepStrictEqual(call.arguments, [
-          editor,
-          ["default", "workspace-center"],
-        ]),
-      ),
-    );
+    globalThis.assertCalledWith(service, editor, ["default", "workspace-center"]);
   });
 
   it("moves existing editors to a replacement and ignores the old detach", (t) => {

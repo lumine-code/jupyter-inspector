@@ -46,11 +46,7 @@ describe("jupyter-inspector command context ownership", () => {
     await settle();
     lumine.commands.dispatch(editor.element, "jupyter-inspector:inspect");
     await settle();
-    assert.ok(
-      lookup.mock.calls.some((call) =>
-        require("node:util").isDeepStrictEqual(call.arguments, [editor]),
-      ),
-    );
+    globalThis.assertCalledWith(lookup, editor);
     assert.equal(main.deserializeInspectorPane().component.session.kernel, target);
     assert.equal(active.requests.length, 0);
   });
@@ -72,11 +68,7 @@ describe("jupyter-inspector command context ownership", () => {
     old.dispose();
     lumine.commands.dispatch(editor.element, "jupyter-inspector:inspect");
     await settle();
-    assert.ok(
-      lookup.mock.calls.some((call) =>
-        require("node:util").isDeepStrictEqual(call.arguments, [editor]),
-      ),
-    );
+    globalThis.assertCalledWith(lookup, editor);
     assert.ok(target.requests.length > 0);
     current.dispose();
   });

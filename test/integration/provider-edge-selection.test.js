@@ -203,10 +203,7 @@ describe("jupyter-inspector surviving service connections", () => {
     publications.registrations.dispose();
     await command;
 
-    assert.deepEqual(
-      previous.mock.calls.map((call) => call.arguments),
-      [[editor]],
-    );
+    assert.deepEqual(globalThis.callArgs(previous), [[editor]]);
     assert.equal(retiring.mock.callCount(), 0);
     assert.deepEqual(
       kernel.requests.map(({ specification }) => specification.code),

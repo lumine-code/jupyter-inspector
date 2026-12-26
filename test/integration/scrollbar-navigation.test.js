@@ -120,10 +120,7 @@ describe("Inspector scrollbar navigation", () => {
       lumine.commands.dispatch(body, command);
 
       assert.equal(body.scrollTop, before + direction * 60);
-      assert.deepEqual(
-        reveal.mock.calls.map((call) => call.arguments),
-        [[body]],
-      );
+      assert.deepEqual(globalThis.callArgs(reveal), [[body]]);
       assert.equal(controller.activity.active, true);
       assert.equal(controller.layer.classList.contains("is-revealed"), true);
 
@@ -134,10 +131,7 @@ describe("Inspector scrollbar navigation", () => {
       lumine.commands.dispatch(body, command);
 
       assert.equal(body.scrollTop, boundary);
-      assert.deepEqual(
-        reveal.mock.calls.map((call) => call.arguments),
-        [[body]],
-      );
+      assert.deepEqual(globalThis.callArgs(reveal), [[body]]);
       assert.equal(controller.activity.active, true);
     });
   }
@@ -151,20 +145,14 @@ describe("Inspector scrollbar navigation", () => {
 
     await key("Up");
     assert.equal(body.scrollTop, 0);
-    assert.deepEqual(
-      reveal.mock.calls.map((call) => call.arguments),
-      [[body]],
-    );
+    assert.deepEqual(globalThis.callArgs(reveal), [[body]]);
     assert.equal(controller.activity.active, true);
 
     reveal.mock.resetCalls();
     scroll.mock.resetCalls();
     await key("Down");
     assert.equal(body.scrollTop, 60);
-    assert.deepEqual(
-      reveal.mock.calls.map((call) => call.arguments),
-      [[body]],
-    );
+    assert.deepEqual(globalThis.callArgs(reveal), [[body]]);
     assert.equal(scroll.mock.callCount(), 1);
 
     const expression = pane.component.refs.expression.editor.element;
@@ -176,7 +164,7 @@ describe("Inspector scrollbar navigation", () => {
     assert.equal(body.scrollTop, 60);
     assert.equal(scroll.mock.callCount(), 0);
     assert.equal(
-      reveal.mock.calls.map((call) => call.arguments).some(([target]) => target === body),
+      globalThis.callArgs(reveal).some(([target]) => target === body),
       false,
     );
   });

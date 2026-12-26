@@ -134,7 +134,7 @@ describe("inspector store", () => {
     await settle();
     assert.match(kernel.inspected[0].expression, /^__jupyter_inspector_result_[A-Za-z0-9_]+$/);
   });
-  it("generates Python whose identifiers are legal", async () => {
+  it("generates Python whose identifiers are legal", () => {
     const code = buildPythonResultInspectorCode("df", "__jupyter_inspector_result_1");
 
     // A hyphen here is a SyntaxError, and this code came from a package rename.
@@ -447,7 +447,7 @@ describe("inspector result text rendering", () => {
     assert.equal(node.children[0].text, "ansi(Sign)");
     assert.equal(node.children[1].props.className, "output-truncated");
   });
-  it("strips colour escapes without the service", async () => {
+  it("strips colour escapes without the service", () => {
     const esc = String.fromCharCode(27);
     const node = renderResultText(`${esc}[31mSignature:${esc}[39m np`);
     assert.equal(node.props.className, "inspector-text");
@@ -469,7 +469,7 @@ describe("inspector panel", () => {
     component?.destroy();
     component = null;
   });
-  it("says nothing is loaded before anything is", async () => {
+  it("says nothing is loaded before anything is", () => {
     assert.ok(
       component.element
         .querySelector(".panel-empty-state")
@@ -501,7 +501,7 @@ describe("inspector panel", () => {
     flush(component);
     assert.equal(empty().textContent, "No inspection loaded.");
   });
-  it("offers an expression editor", async () => {
+  it("offers an expression editor", () => {
     assert.ok(component.element.querySelector("lumine-text-editor.inspector-expression"));
   });
   it("shows a result once one arrives", async () => {
