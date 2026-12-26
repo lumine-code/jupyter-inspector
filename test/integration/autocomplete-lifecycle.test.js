@@ -1,0 +1,49 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
+const { Emitter, Disposable } = require("lumine");
+const { AutocompleteWatchEditor } = require("../../lib/autocomplete");
+
+describe("inspector expression autocomplete service lifecycle", () => {
+  let consumer, editor, emitter;
+  beforeEach(() => {
+    consumer = new AutocompleteWatchEditor();
+    emitter = new Emitter();
+    editor = { onDidDestroy: (callback) => emitter.on("destroy", callback) };
+  });
+  afterEach(() => {
+    consumer.revoke();
+    emitter.dispose();
+  });
+
+  it("connects editors created before the service arrives", (t) => {
+    consumer.watchPanelEditor(editor);
+    const subscription = new Disposable();
+    const service = t.mock.fn(() => subscription);
+    consumer.consume(service);
+    assert.ok(
+      service.mock.calls.some((call) =>
+        require("node:util").isDeepStrictEqual(call.arguments, [
+          editor,
+          ["default", "workspace-center"],
+        ]),
+      ),
+    );
+  });
+
+  it("moves existing editors to a replacement and ignores the old detach", (t) => {
+    const oldWatch = new Disposable(t.mock.fn());
+    const newWatch = new Disposable(t.mock.fn());
+    t.mock.method(oldWatch, "dispose");
+    t.mock.method(newWatch, "dispose");
+    const original = consumer.consume(() => oldWatch);
+    consumer.watchPanelEditor(editor);
+    consumer.consume(() => newWatch);
+    assert.equal(oldWatch.dispose.mock.callCount(), 1);
+    original.dispose();
+    assert.equal(consumer.editors.get(editor), newWatch);
+    assert.equal(newWatch.dispose.mock.callCount(), 0);
+    emitter.emit("destroy");
+    assert.equal(newWatch.dispose.mock.callCount(), 1);
+    assert.equal(consumer.editors.size, 0);
+  });
+});

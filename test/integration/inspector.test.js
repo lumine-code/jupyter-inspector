@@ -1,9 +1,11 @@
-const { recordRequest, settle } = require("./request-fixture");
+const { describe, it, afterEach, beforeEach } = require("node:test");
+const assert = require("node:assert/strict");
+const { recordRequest, settle } = require("../helpers/request-fixture");
 const etch = require("@lumine-code/etch");
-const { Inspector, renderResultText } = require("../lib/inspector");
-const outputRenderer = require("../lib/output-renderer");
-const { InspectorStore, buildPythonResultInspectorCode } = require("../lib/inspector-store");
-const InspectorSession = require("../lib/inspector-session");
+const { Inspector, renderResultText } = require("../../lib/inspector");
+const outputRenderer = require("../../lib/output-renderer");
+const { InspectorStore, buildPythonResultInspectorCode } = require("../../lib/inspector-store");
+const InspectorSession = require("../../lib/inspector-session");
 
 // The `jupyter.kernel` surface the session consumes, driven by hand.
 function fakeProvider() {
@@ -87,7 +89,7 @@ describe("inspector store", () => {
     const store = new InspectorStore(fakeKernel());
     store.loadExpression("   ");
     await settle();
-    expect(store.error).toBe("No code to introspect!");
+    assert.equal(store.error, "No code to introspect!");
   });
   it("asks a non-Python kernel about the expression as written", async () => {
     const kernel = fakeKernel({
@@ -100,13 +102,13 @@ describe("inspector store", () => {
     const store = new InspectorStore(kernel);
     store.loadExpression("foo");
     await settle();
-    expect(kernel.inspected).toEqual([
+    assert.deepEqual(kernel.inspected, [
       {
         expression: "foo",
         cursorPos: 3,
       },
     ]);
-    expect(kernel.executed).toEqual([]);
+    assert.deepEqual(kernel.executed, []);
   });
   it("evaluates a Python expression to a name before inspecting it", async () => {
     const kernel = fakeKernel();
@@ -115,30 +117,31 @@ describe("inspector store", () => {
 
     // The expression cannot be inspected directly, so it is bound first.
     await settle();
-    expect(kernel.executed.length).toBe(1);
+    assert.equal(kernel.executed.length, 1);
     await settle();
-    expect(kernel.executed[0]).toContain("def _jupyter_inspector_eval():");
+    assert.ok(kernel.executed[0].includes("def _jupyter_inspector_eval():"));
     const literal = JSON.stringify("df.head()");
     const embeddedLiteral = JSON.stringify(literal).slice(1, -1);
-    expect([literal, embeddedLiteral].some((value) => kernel.executed[0].includes(value))).toBe(
+    assert.equal(
+      [literal, embeddedLiteral].some((value) => kernel.executed[0].includes(value)),
       true,
     );
-    expect(kernel.inspected).toEqual([]);
+    assert.deepEqual(kernel.inspected, []);
     kernel.lastOnResults({
       stream: "status",
       data: "ok",
     });
     await settle();
-    expect(kernel.inspected[0].expression).toMatch(/^__jupyter_inspector_result_[A-Za-z0-9_]+$/);
+    assert.match(kernel.inspected[0].expression, /^__jupyter_inspector_result_[A-Za-z0-9_]+$/);
   });
   it("generates Python whose identifiers are legal", async () => {
     const code = buildPythonResultInspectorCode("df", "__jupyter_inspector_result_1");
 
     // A hyphen here is a SyntaxError, and this code came from a package rename.
     for (const name of code.match(/_{1,2}jupyter[A-Za-z0-9_-]*/g) || []) {
-      expect(name).toMatch(/^[A-Za-z_][A-Za-z0-9_]*$/);
+      assert.match(name, /^[A-Za-z_][A-Za-z0-9_]*$/);
     }
-    expect(code).not.toContain("jupyter-");
+    assert.ok(!code.includes("jupyter-"));
   });
   it("asks a Python kernel about a name directly", async () => {
     const kernel = fakeKernel();
@@ -149,22 +152,22 @@ describe("inspector store", () => {
 
     // Nothing to evaluate: a dotted name resolves as written, and the answer's
     // header then carries the real name, not a bound temporary.
-    expect(kernel.executed).toEqual([]);
+    assert.deepEqual(kernel.executed, []);
     await settle();
-    expect(kernel.inspected).toEqual([
+    assert.deepEqual(kernel.inspected, [
       {
         expression: "np.array",
         cursorPos: 8,
       },
     ]);
-    expect(store.text).toBe("docs");
+    assert.equal(store.text, "docs");
   });
-  it("swaps the temporary's name back for the expression", async () => {
+  it("swaps the temporary's name back for the expression", async (t) => {
     const kernel = fakeKernel();
     const store = new InspectorStore(kernel);
     store.loadExpression("make()");
     await settle();
-    spyOn(kernel, "inspectReply").and.callFake((name) => {
+    t.mock.method(kernel, "inspectReply", (name) => {
       return Promise.resolve({
         found: true,
         data: {
@@ -181,8 +184,8 @@ describe("inspector store", () => {
     await Promise.resolve();
     await Promise.resolve();
     const inspectedName = kernel.inspected[0].expression;
-    expect(inspectedName).toMatch(/^__jupyter_inspector_result_[A-Za-z0-9_]+$/);
-    expect(store.text).toBe("Signature: make()(x)");
+    assert.match(inspectedName, /^__jupyter_inspector_result_[A-Za-z0-9_]+$/);
+    assert.equal(store.text, "Signature: make()(x)");
   });
   it("surfaces an execution error instead of a result", async () => {
     const kernel = fakeKernel();
@@ -196,8 +199,8 @@ describe("inspector store", () => {
       traceback: [],
     });
     await settle();
-    expect(store.error).toBe("NameError: boom");
-    expect(store.text).toBe(null);
+    assert.equal(store.error, "NameError: boom");
+    assert.equal(store.text, null);
   });
   it("announces each change", async () => {
     const store = new InspectorStore(fakeKernel());
@@ -207,7 +210,7 @@ describe("inspector store", () => {
     await settle();
     store.setError("nope");
     await settle();
-    expect(calls).toBe(2);
+    assert.equal(calls, 2);
     subscription.dispose();
     await settle();
   });
@@ -220,8 +223,8 @@ describe("inspector store", () => {
     store.loadExpression("value");
     await settle();
     await Promise.resolve();
-    expect(store.error).toBe("Kernel restarted");
-    expect(store.loading).toBe(false);
+    assert.equal(store.error, "Kernel restarted");
+    assert.equal(store.loading, false);
     store.destroy();
     await settle();
   });
@@ -244,8 +247,8 @@ describe("inspector store", () => {
     });
     await settle();
     await Promise.resolve();
-    expect(store.error).toBe("No code to introspect!");
-    expect(store.text).toBeNull();
+    assert.equal(store.error, "No code to introspect!");
+    assert.equal(store.text, null);
     store.destroy();
     await settle();
   });
@@ -272,7 +275,7 @@ describe("inspector store", () => {
       execution_state: "idle",
     });
     await settle();
-    expect(kernel.executed.filter((code) => code.startsWith("globals().pop")).length).toBe(1);
+    assert.equal(kernel.executed.filter((code) => code.startsWith("globals().pop")).length, 1);
     store.destroy();
     await settle();
   });
@@ -283,7 +286,7 @@ describe("inspector store", () => {
     kernel.destroyed = true;
     store.destroy();
     await settle();
-    expect(kernel.executed.length).toBe(1);
+    assert.equal(kernel.executed.length, 1);
   });
   it("cleans a destroyed store's late result through its original live kernel", async () => {
     const kernel = fakeKernel();
@@ -305,9 +308,9 @@ describe("inspector store", () => {
       execution_state: "idle",
     });
     await settle();
-    expect(kernel.executed.filter((code) => code.startsWith("globals().pop")).length).toBe(1);
-    expect(replacement.executed).toEqual([]);
-    expect(store.text).toBeNull();
+    assert.equal(kernel.executed.filter((code) => code.startsWith("globals().pop")).length, 1);
+    assert.deepEqual(replacement.executed, []);
+    assert.equal(store.text, null);
   });
   it("keeps independent stores' temporary names distinct on a shared kernel", async () => {
     const kernel = fakeKernel();
@@ -330,9 +333,12 @@ describe("inspector store", () => {
     });
     await settle();
     const names = kernel.inspected.map((request) => request.expression);
-    expect(names.length).toBe(2);
-    expect(names[0]).not.toBe(names[1]);
-    expect(names.every((name) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(name))).toBe(true);
+    assert.equal(names.length, 2);
+    assert.notEqual(names[0], names[1]);
+    assert.equal(
+      names.every((name) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(name)),
+      true,
+    );
     first.destroy();
     await settle();
     second.destroy();
@@ -351,8 +357,8 @@ describe("inspector store", () => {
     });
     await settle();
     await Promise.resolve();
-    expect(store.error).toBe("Inspect failed");
-    expect(kernel.executed.filter((code) => code.startsWith("globals().pop")).length).toBe(1);
+    assert.equal(store.error, "Inspect failed");
+    assert.equal(kernel.executed.filter((code) => code.startsWith("globals().pop")).length, 1);
     store.destroy();
     await settle();
   });
@@ -374,14 +380,14 @@ describe("inspector session", () => {
     await settle();
     provider.setActive(b);
     await settle();
-    expect(session.storeFor().text).toBe(null);
+    assert.equal(session.storeFor().text, null);
     session.storeFor().setText("docs of B");
 
     // Coming back to A shows what A remembered.
     await settle();
     provider.setActive(a);
     await settle();
-    expect(session.storeFor().text).toBe("docs of A");
+    assert.equal(session.storeFor().text, "docs of A");
     session.destroy();
     await settle();
   });
@@ -396,8 +402,8 @@ describe("inspector session", () => {
     await settle();
     provider.remove(a);
     await settle();
-    expect(session.kernel).toBe(null);
-    expect(session.stores.size).toBe(0);
+    assert.equal(session.kernel, null);
+    assert.equal(session.stores.size, 0);
     session.destroy();
     await settle();
   });
@@ -414,9 +420,9 @@ describe("inspector session", () => {
     await settle();
     first.setActive(fakeKernel());
     await settle();
-    expect(originalStore.destroyed).toBe(true);
-    expect(session.kernel).toBe(second.active);
-    expect(session.stores.size).toBe(0);
+    assert.equal(originalStore.destroyed, true);
+    assert.equal(session.kernel, second.active);
+    assert.equal(session.stores.size, 0);
     session.destroy();
     await settle();
   });
@@ -437,15 +443,15 @@ describe("inspector result text rendering", () => {
     });
     await settle();
     const node = renderResultText("Signature: np.array");
-    expect(node.props.className).toBe("inspector-text");
-    expect(node.children[0].text).toBe("ansi(Sign)");
-    expect(node.children[1].props.className).toBe("output-truncated");
+    assert.equal(node.props.className, "inspector-text");
+    assert.equal(node.children[0].text, "ansi(Sign)");
+    assert.equal(node.children[1].props.className, "output-truncated");
   });
   it("strips colour escapes without the service", async () => {
     const esc = String.fromCharCode(27);
     const node = renderResultText(`${esc}[31mSignature:${esc}[39m np`);
-    expect(node.props.className).toBe("inspector-text");
-    expect(node.children[0].text).toBe("Signature: np");
+    assert.equal(node.props.className, "inspector-text");
+    assert.equal(node.children[0].text, "Signature: np");
   });
 });
 describe("inspector panel", () => {
@@ -464,44 +470,47 @@ describe("inspector panel", () => {
     component = null;
   });
   it("says nothing is loaded before anything is", async () => {
-    expect(component.element.querySelector(".panel-empty-state").textContent).toContain(
-      "No inspection loaded",
+    assert.ok(
+      component.element
+        .querySelector(".panel-empty-state")
+        .textContent.includes("No inspection loaded"),
     );
   });
   it("confines the empty state to the result body and removes it for loading, errors and results", () => {
     const empty = () => component.element.querySelector(".panel-empty-state");
-    expect(empty().contains(component.element.querySelector(".inspector-controls"))).toBeFalse();
+    assert.equal(empty().contains(component.element.querySelector(".inspector-controls")), false);
     store.loading = true;
     flush(component);
-    expect(empty()).toBeNull();
-    expect(component.element.querySelector(".dock-loading").textContent).toBe(
+    assert.equal(empty(), null);
+    assert.equal(
+      component.element.querySelector(".dock-loading").textContent,
       "Loading inspection…",
     );
     store.loading = false;
     store.setError("Inspection failed");
     flush(component);
-    expect(empty()).toBeNull();
-    expect(component.element.querySelector(".text-error").textContent).toBe("Inspection failed");
+    assert.equal(empty(), null);
+    assert.equal(component.element.querySelector(".text-error").textContent, "Inspection failed");
     store.setText("Signature: function()");
     flush(component);
-    expect(empty()).toBeNull();
-    expect(component.element.querySelector(".inspector-result").textContent).toContain(
-      "Signature:",
+    assert.equal(empty(), null);
+    assert.ok(
+      component.element.querySelector(".inspector-result").textContent.includes("Signature:"),
     );
     store.text = null;
     flush(component);
-    expect(empty().textContent).toBe("No inspection loaded.");
+    assert.equal(empty().textContent, "No inspection loaded.");
   });
   it("offers an expression editor", async () => {
-    expect(component.element.querySelector("lumine-text-editor.inspector-expression")).toBeTruthy();
+    assert.ok(component.element.querySelector("lumine-text-editor.inspector-expression"));
   });
   it("shows a result once one arrives", async () => {
     store.setText("the docstring");
     await settle();
     flush(component);
     await settle();
-    expect(component.element.querySelector(".inspector-result").textContent).toContain(
-      "the docstring",
+    assert.ok(
+      component.element.querySelector(".inspector-result").textContent.includes("the docstring"),
     );
   });
   it("shows an error in place of a result", async () => {
@@ -509,7 +518,8 @@ describe("inspector panel", () => {
     await settle();
     flush(component);
     await settle();
-    expect(component.element.querySelector(".text-error").textContent).toBe(
+    assert.equal(
+      component.element.querySelector(".text-error").textContent,
       "No code to introspect!",
     );
   });
@@ -520,34 +530,34 @@ describe("inspector panel", () => {
     });
     flush(bare);
     await settle();
-    expect(bare.element.querySelector("ul.background-message").textContent).toContain(
-      "No kernel running",
+    assert.ok(
+      bare.element.querySelector("ul.background-message").textContent.includes("No kernel running"),
     );
-    expect(bare.element.querySelector("lumine-text-editor")).toBe(null);
+    assert.equal(bare.element.querySelector("lumine-text-editor"), null);
     bare.destroy();
     await settle();
   });
 });
 describe("inspector pane", () => {
-  const InspectorPane = require("../lib/inspector-pane");
+  const InspectorPane = require("../../lib/inspector-pane");
 
-  jasmine.itWithDocumentFocus(
+  window.itWithDocumentFocus(
     "leaves newer focus alone and cancels a pending handoff on close",
     async () => {
       const pane = new InspectorPane(fakeSession(new InspectorStore(fakeKernel())), () => {});
       try {
         const other = document.createElement("button");
-        jasmine.attachToDOM(pane.element);
-        jasmine.attachToDOM(other);
+        window.attachToDOM(pane.element);
+        window.attachToDOM(other);
         pane.element.focus();
-        expect(pane.focusFrame.pending).toBeTrue();
+        assert.equal(pane.focusFrame.pending, true);
         other.focus();
         await window.waitForFrames(() => !pane.focusFrame.pending);
-        expect(document.activeElement).toBe(other);
+        assert.equal(document.activeElement, other);
         pane.element.focus();
-        expect(pane.focusFrame.pending).toBeTrue();
+        assert.equal(pane.focusFrame.pending, true);
         pane.destroy();
-        expect(pane.focusFrame.pending).toBeFalse();
+        assert.equal(pane.focusFrame.pending, false);
       } finally {
         pane.destroy();
       }
@@ -561,15 +571,15 @@ describe("inspector pane", () => {
     const workspacePane = lumine.workspace.getRightDock().getActivePane();
     workspacePane.addItem(pane);
     await settle();
-    expect(workspacePane.getItems()).toContain(pane);
+    assert.ok(workspacePane.getItems().includes(pane));
     pane.destroy();
     await settle();
-    expect(workspacePane.getItems()).not.toContain(pane);
+    assert.ok(!workspacePane.getItems().includes(pane));
   });
   it("survives being destroyed twice", async () => {
     const pane = new InspectorPane(fakeSession(new InspectorStore(fakeKernel())), () => {});
     pane.destroy();
     await settle();
-    expect(() => pane.destroy()).not.toThrow();
+    assert.doesNotThrow(() => pane.destroy());
   });
 });

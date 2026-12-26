@@ -1,18 +1,18 @@
+const { describe, it } = require("node:test");
+const assert = require("node:assert/strict");
 const { spawnSync } = require("node:child_process");
 const path = require("node:path");
 
 describe("Inspector generated Python namespace", () => {
-  it("keeps an existing helper and isolates statement locals while publishing its owned target", async () => {
+  it("keeps an existing helper and isolates statement locals while publishing its owned target", async (t) => {
     if (process.env.LUMINE_TEST_LIVE_PYTHON !== "true")
-      return pending(
-        "Real Python namespace validation requires explicit disposable-runner opt-in.",
-      );
+      return t.skip("Real Python namespace validation requires explicit disposable-runner opt-in.");
     for (const method of ["openPath", "openExternal", "openApplication", "showItemInFolder"])
-      spyOn(lumine.shell, method).and.resolveTo();
-    spyOn(lumine.application, "openWindow").and.resolveTo();
+      t.mock.method(lumine.shell, method, async () => {});
+    t.mock.method(lumine.application, "openWindow", async () => {});
     const python =
       process.env.LUMINE_TEST_PYTHON || (process.platform === "win32" ? null : "python3");
-    if (!python) return pending("Set LUMINE_TEST_PYTHON to an owned Python executable on Windows.");
+    if (!python) return t.skip("Set LUMINE_TEST_PYTHON to an owned Python executable on Windows.");
     const pack = await lumine.packages.activatePackage("jupyter-inspector");
     const { buildPythonResultInspectorCode } = require(path.join(pack.path, "lib/inspector-store"));
     const code = buildPythonResultInspectorCode(
@@ -36,9 +36,9 @@ print('completed owned namespace control')
       timeout: 5000,
       windowsHide: true,
     });
-    expect(result.error).withContext(result.error?.message).toBeUndefined();
-    expect(result.status).withContext(result.stderr).toBe(0);
-    expect(result.stdout).toContain("completed owned namespace control");
+    assert.equal(result.error, undefined, result.error?.message);
+    assert.equal(result.status, 0, result.stderr);
+    assert.ok(result.stdout.includes("completed owned namespace control"));
     await lumine.packages.deactivatePackage("jupyter-inspector");
   });
 });

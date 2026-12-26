@@ -1,5 +1,7 @@
-const { InspectorStore } = require("../lib/inspector-store");
-const { recordRequest, generationKernel, settle } = require("./request-fixture");
+const { describe, it } = require("node:test");
+const assert = require("node:assert/strict");
+const { InspectorStore } = require("../../lib/inspector-store");
+const { recordRequest, generationKernel, settle } = require("../helpers/request-fixture");
 function kernel() {
   return generationKernel({
     language: "python",
@@ -54,12 +56,12 @@ describe("owned inspection requests", () => {
     const store = new InspectorStore(source);
     store.loadExpression("previous");
     store.loadExpression("current");
-    expect(source.requests[0].disposed).toBe(true);
+    assert.equal(source.requests[0].disposed, true);
     source.requests[1].finish({
       data: { found: true, data: { "text/plain": "current documentation" } },
     });
     await settle();
-    expect(store.text).toBe("current documentation");
+    assert.equal(store.text, "current documentation");
     store.destroy();
   });
   it("reports transport unavailability separately from missing documentation", async () => {
@@ -71,8 +73,8 @@ describe("owned inspection requests", () => {
       error: { evalue: "Transport unavailable" },
     });
     await settle();
-    expect(store.error).toBe("Transport unavailable");
-    expect(store.loading).toBe(false);
+    assert.equal(store.error, "Transport unavailable");
+    assert.equal(store.loading, false);
     store.destroy();
   });
   it("does not send a temporary cleanup into the replacement kernel generation", async () => {
@@ -81,14 +83,16 @@ describe("owned inspection requests", () => {
     store.loadExpression("make()");
     source.advanceGeneration();
     await settle();
-    expect(source.requests[0].disposed).toBe(true);
-    expect(source.executed.length).toBe(1);
-    expect(store.text).toBeNull();
-    expect(store.loading).toBe(false);
+    assert.equal(source.requests[0].disposed, true);
+    assert.equal(source.executed.length, 1);
+    assert.equal(store.text, null);
+    assert.equal(store.loading, false);
     store.destroy();
   });
 
-  it("keeps cleanup queued after a closed panel's accepted evaluation outlives ten seconds", async () => {
+  it("keeps cleanup queued after a closed panel's accepted evaluation outlives ten seconds", async (t) => {
+    const clock = t.mock.timers;
+    clock.enable({ apis: ["setTimeout"] });
     const source = queuedKernel();
     const store = new InspectorStore(source);
     store.loadExpression("slow_large_result()");
@@ -99,21 +103,23 @@ describe("owned inspection requests", () => {
     cleanup.done.then(() => {
       settled = true;
     });
-    window.advanceClock(15000);
+    clock.tick(15000);
     await settle();
-    expect(settled).toBe(false);
-    expect(cleanup.specification.collectOutputs).toBe(false);
+    assert.equal(settled, false);
+    assert.equal(cleanup.specification.collectOutputs, false);
     source.finishAcceptedEvaluation();
-    expect(source.temporary).toBe(true);
+    assert.equal(source.temporary, true);
     source.runQueuedCleanup();
     await settle();
-    expect(source.temporary).toBe(false);
-    expect(source.cleaned.length).toBe(1);
-    expect(source.cleaned[0]).toMatch(/^globals\(\)\.pop\("__jupyter_inspector_result_/);
-    expect((await cleanup.done).status).toBe("ok");
+    assert.equal(source.temporary, false);
+    assert.equal(source.cleaned.length, 1);
+    assert.match(source.cleaned[0], /^globals\(\)\.pop\("__jupyter_inspector_result_/);
+    assert.equal((await cleanup.done).status, "ok");
   });
 
-  it("retires a queued cleanup with its original Session instead of clearing a replacement namespace", async () => {
+  it("retires a queued cleanup with its original Session instead of clearing a replacement namespace", async (t) => {
+    const clock = t.mock.timers;
+    clock.enable({ apis: ["setTimeout"] });
     const source = queuedKernel();
     const store = new InspectorStore(source);
     store.loadExpression("slow_large_result()");
@@ -122,13 +128,13 @@ describe("owned inspection requests", () => {
     const cleanup = source.requests[1];
     source.advanceGeneration();
     await settle();
-    expect(cleanup.disposed).toBe(true);
+    assert.equal(cleanup.disposed, true);
     source.temporary = true; // A value belonging to the replacement namespace.
-    window.advanceClock(15000);
+    clock.tick(15000);
     source.finishAcceptedEvaluation();
     source.runQueuedCleanup();
-    expect(source.temporary).toBe(true);
-    expect(source.cleaned).toEqual([]);
-    expect(source.requests.length).toBe(2);
+    assert.equal(source.temporary, true);
+    assert.deepEqual(source.cleaned, []);
+    assert.equal(source.requests.length, 2);
   });
 });

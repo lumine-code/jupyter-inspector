@@ -1,3 +1,5 @@
+const { mock, describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 const { Emitter, TextBuffer } = require("lumine");
 const etch = require("@lumine-code/etch");
 function giantSource() {
@@ -12,14 +14,14 @@ function kernel() {
     generation: 1,
     requests,
     onDidChangeGeneration: () => ({ dispose() {} }),
-    request: jasmine.createSpy("request").and.callFake((specification) => {
+    request: mock.fn((specification) => {
       let resolve;
       const request = {
         specification,
         done: new Promise((finish) => {
           resolve = finish;
         }),
-        dispose: jasmine.createSpy("dispose"),
+        dispose: mock.fn(),
         resolve: (value) => resolve(value),
       };
       requests.push(request);
@@ -33,7 +35,6 @@ describe("Inspector source-backed input budget", () => {
     stores = [],
     events;
   beforeEach(() => {
-    jasmine.useRealClock();
     events = new Emitter();
   });
   afterEach(async () => {
@@ -44,13 +45,13 @@ describe("Inspector source-backed input budget", () => {
     panel = null;
   });
   function storeFor(target) {
-    const { InspectorStore } = require("../lib/inspector-store");
+    const { InspectorStore } = require("../../lib/inspector-store");
     const store = new InspectorStore(target);
     stores.push(store);
     return store;
   }
   function mount(active) {
-    const { Inspector } = require("../lib/inspector");
+    const { Inspector } = require("../../lib/inspector");
     panel = new Inspector({
       session: {
         storeFor: () => active.value,
@@ -60,56 +61,56 @@ describe("Inspector source-backed input budget", () => {
     return panel.refs.expression.editor;
   }
 
-  it("cancels pending work and blocks both confirm and refresh without reading a giant draft", async () => {
+  it("cancels pending work and blocks both confirm and refresh without reading a giant draft", async (t) => {
     const target = kernel(),
       store = storeFor(target),
       editor = mount({ value: store });
     store.loadExpression("previous");
     const source = giantSource(),
       original = editor.getText;
-    spyOn(editor, "getText").and.callFake(() => {
+    t.mock.method(editor, "getText", () => {
       if (editor.getBuffer().getLength() > 65536) throw new Error("oversized expression was read");
       return original.call(editor);
     });
     editor.getBuffer().setText(source);
     etch.updateSync(panel);
-    expect(target.requests[0].dispose).toHaveBeenCalled();
-    expect(store.expressionSource.equals(source)).toBeTrue();
-    expect(panel.element.querySelector(".input-budget-error").hidden).toBeFalse();
+    assert.ok(target.requests[0].dispose.mock.callCount() > 0);
+    assert.equal(store.expressionSource.equals(source), true);
+    assert.equal(panel.element.querySelector(".input-budget-error").hidden, false);
     store.refresh();
     lumine.commands.dispatch(editor.element, "core:confirm");
-    expect(target.request).toHaveBeenCalledTimes(1);
+    assert.equal(target.request.mock.callCount(), 1);
     target.requests[0].resolve({
       status: "ok",
       data: { found: true, data: { "text/plain": "stale" } },
     });
     await Promise.resolve();
     await Promise.resolve();
-    expect(store.text).toBeNull();
-    expect(store.error).toContain("65536");
+    assert.equal(store.text, null);
+    assert.ok(store.error.includes("65536"));
     editor.setText("current");
     etch.updateSync(panel);
-    expect(store.expression).toBe("current");
-    expect(panel.element.querySelector(".input-budget-error").hidden).toBeTrue();
+    assert.equal(store.expression, "current");
+    assert.equal(panel.element.querySelector(".input-budget-error").hidden, true);
     lumine.commands.dispatch(editor.element, "core:confirm");
-    expect(target.request).toHaveBeenCalledTimes(2);
-    expect(target.requests[1].specification.code).toBe("current");
+    assert.equal(target.request.mock.callCount(), 2);
+    assert.equal(target.requests[1].specification.code, "current");
   });
 
-  it("does not replace the whole input during a source-backed keystroke echo", () => {
+  it("does not replace the whole input during a source-backed keystroke echo", (t) => {
     const store = storeFor(kernel());
     store.setExpression("hello");
     const editor = mount({ value: store });
-    const change = jasmine.createSpy("buffer change");
+    const change = t.mock.fn();
     const subscription = editor.getBuffer().onWillChange(change);
     editor.setCursorBufferPosition([0, 2]);
     editor.insertText("X");
     etch.updateSync(panel);
-    expect(change).toHaveBeenCalledTimes(1);
-    expect(editor.getCursorBufferPosition().serialize()).toEqual([0, 3]);
+    assert.equal(change.mock.callCount(), 1);
+    assert.deepEqual(editor.getCursorBufferPosition().serialize(), [0, 3]);
     editor.undo();
     etch.updateSync(panel);
-    expect(editor.getText()).toBe("hello");
+    assert.equal(editor.getText(), "hello");
     subscription.dispose();
   });
 
@@ -126,16 +127,16 @@ describe("Inspector source-backed input budget", () => {
     events.emit("kernel");
     etch.updateSync(panel);
     editor = panel.refs.expression.editor;
-    expect(editor.getText()).toBe("second");
+    assert.equal(editor.getText(), "second");
     active.value = first;
     events.emit("kernel");
     etch.updateSync(panel);
-    expect(panel.refs.expression.editor.getBuffer().getTextSnapshot().equals(source)).toBeTrue();
+    assert.equal(panel.refs.expression.editor.getBuffer().getTextSnapshot().equals(source), true);
     await panel.destroy();
     panel = null;
     editor = mount(active);
-    expect(editor.getBuffer().getTextSnapshot().equals(source)).toBeTrue();
-    expect(panel.element.querySelector(".input-budget-error").hidden).toBeFalse();
+    assert.equal(editor.getBuffer().getTextSnapshot().equals(source), true);
+    assert.equal(panel.element.querySelector(".input-budget-error").hidden, false);
   });
 
   it("preflights explicit expression snapshots and generated Python before string expansion", () => {
@@ -144,11 +145,11 @@ describe("Inspector source-backed input budget", () => {
       source = giantSource();
     store.loadExpression(source);
     store.refresh();
-    expect(store.expressionSource.equals(source)).toBeTrue();
-    expect(target.request).not.toHaveBeenCalled();
-    expect(() => store.expression).toThrowError(/65536/);
-    const { buildPythonResultInspectorCode } = require("../lib/inspector-store");
-    expect(() => buildPythonResultInspectorCode("x".repeat(65537), "result")).toThrowError(/65536/);
+    assert.equal(store.expressionSource.equals(source), true);
+    assert.equal(target.request.mock.callCount(), 0);
+    assert.throws(() => store.expression, /65536/);
+    const { buildPythonResultInspectorCode } = require("../../lib/inspector-store");
+    assert.throws(() => buildPythonResultInspectorCode("x".repeat(65537), "result"), /65536/);
   });
 
   it("rejects excessive result-name expansion before allocating the expanded presentation", async () => {
@@ -163,7 +164,7 @@ describe("Inspector source-backed input budget", () => {
       data: { found: true, data: { "text/plain": "temp".repeat(1000) } },
     });
     await request;
-    expect(store.text).toBeNull();
-    expect(store.error).toContain("presentation budget");
+    assert.equal(store.text, null);
+    assert.ok(store.error.includes("presentation budget"));
   });
 });

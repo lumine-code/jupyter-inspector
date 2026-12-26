@@ -1,8 +1,10 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 describe("Inspector pane opening ownership", () => {
   let main;
 
   beforeEach(() => {
-    main = require("../lib/main");
+    main = require("../../lib/main");
     main.initialize();
     main.activate();
   });
@@ -13,8 +15,8 @@ describe("Inspector pane opening ownership", () => {
     lumine.commands.dispatch(lumine.workspace.getElement(), "jupyter-inspector:toggle-focus");
     const pane = main.deserializeInspectorPane();
     const dock = lumine.workspace.getRightDock();
-    expect(dock.isContentVisible()).toBeTrue();
-    expect(dock.getActivePaneItem()).toBe(pane);
-    expect(pane.element.textContent).toContain("Kernel service unavailable");
+    assert.equal(dock.isContentVisible(), true);
+    assert.equal(dock.getActivePaneItem(), pane);
+    assert.ok(pane.element.textContent.includes("Kernel service unavailable"));
   });
 });
