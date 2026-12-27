@@ -501,6 +501,42 @@ describe("inspector panel", () => {
     flush(component);
     assert.equal(empty().textContent, "No inspection loaded.");
   });
+  it("keeps the previous answer through a refresh of the same expression only", async () => {
+    const reply = Promise.withResolvers();
+    store.kernel.inspectReply = () => reply.promise;
+    store.setExpression("task");
+    store.setText("earlier answer");
+    flush(component);
+    const original = component.element.querySelector(".inspector-result");
+    const control = component.refs.expression.editor;
+    store.refresh();
+    flush(component);
+    assert.equal(component.element.getAttribute("aria-busy"), "true");
+    assert.ok(component.element.querySelector(".inspector-result") === original);
+    assert.equal(original.textContent, "earlier answer");
+    assert.equal(component.element.querySelector(".dock-loading"), null);
+    assert.ok(component.element.querySelector(".dock-refresh-progress"));
+    assert.ok(component.refs.expression.editor === control);
+
+    reply.resolve({ found: true, data: { "text/plain": "new answer" } });
+    await globalThis.conditionPromise(() => !store.loading);
+    flush(component);
+    assert.equal(component.element.getAttribute("aria-busy"), "false");
+    assert.equal(component.element.querySelector(".inspector-result").textContent, "new answer");
+
+    const next = Promise.withResolvers();
+    store.kernel.inspectReply = () => next.promise;
+    store.loadExpression("other");
+    flush(component);
+    assert.equal(component.element.querySelector(".inspector-result"), null);
+    assert.ok(component.element.querySelector(".dock-loading"));
+    store.setExpression("edited");
+    next.resolve({ found: true, data: { "text/plain": "stale" } });
+    await settle();
+    flush(component);
+    assert.equal(component.element.getAttribute("aria-busy"), "false");
+    assert.equal(component.element.querySelector(".inspector-result"), null);
+  });
   it("offers an expression editor", () => {
     assert.ok(component.element.querySelector("lumine-text-editor.inspector-expression"));
   });

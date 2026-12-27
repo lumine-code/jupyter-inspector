@@ -186,7 +186,9 @@ class Inspector {
   };
 
   renderResult(store) {
-    if (store.loading) {
+    // The store invalidates text on expression and kernel changes. A
+    // refresh of the same expression can keep its document and scroll.
+    if (store.loading && store.text == null) {
       return (
         <div className="dock-loading" attributes={{ role: "status" }}>
           <span className="dock-loading-icon" attributes={{ "aria-hidden": "true" }}>
@@ -249,7 +251,7 @@ class Inspector {
       );
     }
     return (
-      <div className="inspector-panel">
+      <div className="inspector-panel" attributes={{ "aria-busy": String(store.loading) }}>
         <div className="inspector-controls">
           <InspectorExpressionEditor
             ref="expression"
@@ -272,6 +274,9 @@ class Inspector {
         >
           {this.renderResult(store)}
         </div>
+        {store.text != null ? (
+          <span className="dock-refresh-progress" attributes={{ "aria-hidden": "true" }} />
+        ) : null}
       </div>
     );
   }
