@@ -53,7 +53,7 @@ describe("Inspector scrollbar navigation", () => {
   it("uses normal and precise steps in the result body without binding the expression editor", async () => {
     const body = pane.element.querySelector(".inspector-body");
     const expression = pane.element.querySelector(".inspector-expression");
-    lumine.config.set("editor.smoothScrolling", false);
+    lumine.config.set("core.smoothScrolling", false);
     assert.equal(lumine.commands.canDispatch(expression, "core:scroll-down"), false);
     await lumine.commands.dispatch(body, "core:scroll-down");
     assert.ok(Math.abs(body.scrollTop - body.clientHeight / 4) <= 1);
