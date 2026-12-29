@@ -25,11 +25,11 @@ describe("Inspector scrollbar navigation", () => {
     };
     pane = new InspectorPane({
       storeFor: () => store,
-      onDidChangeCurrentKernel: () => ({ dispose() {} }),
+      onDidChangeCurrentKernel: (callback) => events.on("kernel", callback),
     });
     const workspaceElement = lumine.views.getView(lumine.workspace);
-    workspaceElement.append(pane.element);
     window.attachToDOM(workspaceElement);
+    lumine.workspace.showDockItem(pane);
     const body = pane.element.querySelector(".inspector-body");
     body.style.cssText = "height:64px;overflow:auto;line-height:20px;white-space:pre";
     controller = lumine.scrollbars.attach(body, {
@@ -62,6 +62,7 @@ describe("Inspector scrollbar navigation", () => {
   });
 
   it("keeps Inspector arrow scrolling on cores without shared scroll steps", (t) => {
+    pane.destroy();
     const scrollbars = lumine.scrollbars;
     const original = Object.getOwnPropertyDescriptor(scrollbars, "createPageScroller");
     const bind = t.mock.method(scrollbars, "bindNavigation");
@@ -75,7 +76,7 @@ describe("Inspector scrollbar navigation", () => {
         storeFor: () => store,
         onDidChangeCurrentKernel: () => ({ dispose() {} }),
       });
-      pane.element.parentElement.append(legacyPane.element);
+      lumine.workspace.showDockItem(legacyPane);
       const body = legacyPane.element.querySelector(".inspector-body");
       body.style.cssText = "height:64px;overflow:auto;line-height:20px;white-space:pre";
 
@@ -89,11 +90,65 @@ describe("Inspector scrollbar navigation", () => {
     }
   });
 
-  async function focusForKeyboard(element) {
-    await ipcRenderer.invoke("lumine:window", "focus");
-    await window.waitForFrames(() => document.hasFocus(), {
-      description: "trusted Inspector keyboard input to belong to the spec window",
+  it("reconciles hidden inspections once on return without visiting intermediate kernels", async (t) => {
+    const body = pane.component.refs.body;
+    const query = t.mock.method(pane.session, "storeFor");
+    const render = t.mock.method(pane.component, "render");
+    lumine.workspace.hide(pane);
+    for (let i = 0; i < 10; i++) {
+      store = { ...store, text: "Inspection " + i };
+      events.emit("kernel");
+      events.emit("update");
+      await new Promise(requestAnimationFrame);
+    }
+    assert.equal(query.mock.callCount(), 0);
+    assert.equal(render.mock.callCount(), 0);
+    lumine.workspace.showDockItem(pane);
+    assert.equal(render.mock.callCount(), 1);
+    assert.equal(pane.component.refs.body, body);
+    assert.equal(body.textContent, "Inspection 9");
+    events.emit("update");
+    await globalThis.waitForFrames(() => render.mock.callCount() > 1);
+    assert.equal(render.mock.callCount(), 2);
+  });
+
+  it("cancels a hidden conversion and only displays its current replacement", async (t) => {
+    const jobs = [];
+    t.mock.method(lumine.tools.markdown, "renderAsync", (_text, { signal }) => {
+      const request = Promise.withResolvers();
+      jobs.push({ signal, resolve: request.resolve });
+      return request.promise;
     });
+    store = { ...store, mime: "text/markdown", text: "$x$" };
+    events.emit("kernel");
+    await globalThis.waitForFrames(() => jobs.length > 0);
+    lumine.workspace.hide(pane);
+    assert.equal(jobs[0].signal.aborted, true);
+    jobs[0].resolve("<strong>obsolete</strong>");
+    store.text = "$y$";
+    events.emit("update");
+    await new Promise(requestAnimationFrame);
+    assert.equal(jobs.length, 1);
+    lumine.workspace.showDockItem(pane);
+    assert.equal(jobs.length, 2);
+    jobs[1].resolve("<strong>current</strong>");
+    await pane.component.refs.rich.ready;
+    assert.equal(pane.component.refs.body.textContent, "current");
+  });
+
+  it("lets a direct arrow command take over an unfinished scroll step", async () => {
+    const body = pane.component.refs.body;
+    const navigation = pane.component.navigation;
+    lumine.commands.dispatch(body, "core:scroll-down");
+    const pending = navigation.finished;
+    lumine.commands.dispatch(body, "jupyter-inspector:scroll-up");
+    await pending;
+    await new Promise(requestAnimationFrame);
+    assert.equal(body.scrollTop, 0);
+    assert.equal(navigation.active, false);
+  });
+
+  function focusForKeyboard(element) {
     element.focus({ preventScroll: true });
     assert.equal(
       document.activeElement === element || element.contains(document.activeElement),
@@ -136,38 +191,41 @@ describe("Inspector scrollbar navigation", () => {
     });
   }
 
-  it("uses the shipped body arrow shortcuts without scrolling from the expression editor", async (t) => {
-    const body = pane.element.querySelector(".inspector-body");
-    await focusForKeyboard(body);
-    const reveal = t.mock.method(lumine.scrollbars, "reveal");
-    const scroll = t.mock.method(pane, "scroll");
-    body.scrollTop = 0;
+  globalThis.itWithDocumentFocus(
+    "uses the shipped body arrow shortcuts without scrolling from the expression editor",
+    async (t) => {
+      const body = pane.element.querySelector(".inspector-body");
+      focusForKeyboard(body);
+      const reveal = t.mock.method(lumine.scrollbars, "reveal");
+      const scroll = t.mock.method(pane, "scroll");
+      body.scrollTop = 0;
 
-    await key("Up");
-    assert.equal(body.scrollTop, 0);
-    assert.deepEqual(globalThis.callArgs(reveal), [[body]]);
-    assert.equal(controller.activity.active, true);
+      await key("Up");
+      assert.equal(body.scrollTop, 0);
+      assert.deepEqual(globalThis.callArgs(reveal), [[body]]);
+      assert.equal(controller.activity.active, true);
 
-    reveal.mock.resetCalls();
-    scroll.mock.resetCalls();
-    await key("Down");
-    assert.equal(body.scrollTop, 60);
-    assert.deepEqual(globalThis.callArgs(reveal), [[body]]);
-    assert.equal(scroll.mock.callCount(), 1);
+      reveal.mock.resetCalls();
+      scroll.mock.resetCalls();
+      await key("Down");
+      assert.equal(body.scrollTop, 60);
+      assert.deepEqual(globalThis.callArgs(reveal), [[body]]);
+      assert.equal(scroll.mock.callCount(), 1);
 
-    const expression = pane.component.refs.expression.editor.element;
-    await focusForKeyboard(expression);
-    reveal.mock.resetCalls();
-    scroll.mock.resetCalls();
-    await key("Down");
-    await key("Up");
-    assert.equal(body.scrollTop, 60);
-    assert.equal(scroll.mock.callCount(), 0);
-    assert.equal(
-      globalThis.callArgs(reveal).some(([target]) => target === body),
-      false,
-    );
-  });
+      const expression = pane.component.refs.expression.editor.element;
+      focusForKeyboard(expression);
+      reveal.mock.resetCalls();
+      scroll.mock.resetCalls();
+      await key("Down");
+      await key("Up");
+      assert.equal(body.scrollTop, 60);
+      assert.equal(scroll.mock.callCount(), 0);
+      assert.equal(
+        globalThis.callArgs(reveal).some(([target]) => target === body),
+        false,
+      );
+    },
+  );
 
   it("keeps result rendering, restored offsets and wheel/scroll events from renewing activity", async (t) => {
     const body = pane.element.querySelector(".inspector-body");

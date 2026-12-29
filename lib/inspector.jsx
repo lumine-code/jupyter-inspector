@@ -234,10 +234,11 @@ class InspectorExpressionEditor {
 
 /** The active kernel's introspection of its remembered expression. */
 class Inspector {
-  constructor({ session, watchEditor }) {
+  constructor({ session, watchEditor, visible = true }) {
     this.session = session;
     this.watchEditor = watchEditor;
     this.storeSubscription = null;
+    this.visible = visible;
     etch.initialize(this);
 
     this.disposables = new CompositeDisposable(
@@ -246,7 +247,7 @@ class Inspector {
       this.session.onDidChangeCurrentKernel(() => this.watchCurrentKernel()),
       // A result on screen upgrades in place when jupyter-repl's renderers
       // arrive, and degrades to the fallback when they go.
-      outputRenderer.onDidChange(() => etch.update(this)),
+      outputRenderer.onDidChange(() => this.update()),
       lumine.commands.add(this.refs.body, {
         "jupyter-inspector:focus-expression": {
           description: "Move focus to the box where an expression is typed.",
@@ -257,23 +258,48 @@ class Inspector {
 
     // Older cores bind arrows as well and would compete with Inspector shortcuts.
     if (typeof lumine.scrollbars.createPageScroller === "function") {
-      this.disposables.add(
-        lumine.scrollbars.bindNavigation(this.refs.body, { wheel: true, stepsOnly: true }),
-      );
+      this.navigation = lumine.scrollbars.bindNavigation(this.refs.body, {
+        wheel: true,
+        stepsOnly: true,
+      });
+      this.disposables.add(this.navigation);
     }
     this.watchCurrentKernel();
   }
 
-  watchCurrentKernel() {
+  setVisible(visible) {
+    if (this.visible === visible || this.disposables.disposed) return;
+    this.visible = visible;
+    if (visible) {
+      if (this.dirty) this.watchCurrentKernel(true);
+    } else {
+      this.navigation?.interrupt?.();
+      const rich = this.refs.rich;
+      if (rich?.element.getAttribute("aria-busy") === "true") {
+        rich.cancel();
+        this.dirty = true;
+      }
+    }
+  }
+
+  watchCurrentKernel(sync = false) {
     this.storeSubscription?.dispose();
+    this.storeSubscription = null;
+    if (!this.visible) {
+      // Creating a store subscribes to this kernel. Skip intermediate
+      // sessions while the inspector is hidden or behind another tab.
+      this.dirty = true;
+      return;
+    }
     const store = this.session.storeFor();
     if (this.refs.rich && this.refs.rich.store !== store) this.refs.rich.cancel();
     this.storeSubscription = store?.onDidUpdate(() => {
       const rich = this.refs.rich;
       if (rich && (rich.text !== store.text || rich.mime !== store.mime)) rich.cancel();
-      etch.update(this);
+      this.update();
     });
-    etch.update(this);
+    if (sync) etch.updateSync(this);
+    else this.update();
   }
 
   focusExpression = () => {
@@ -327,7 +353,9 @@ class Inspector {
   }
 
   render() {
-    const store = this.session.storeFor();
+    if (!this.visible && this.virtualNode) return this.virtualNode;
+    this.dirty = !this.visible;
+    const store = this.visible ? this.session.storeFor() : null;
     if (!store) {
       // The big centred empty-state every sidebar panel shows, the variables
       // panel included — not the small in-flow note used between results.
@@ -385,7 +413,8 @@ class Inspector {
   }
 
   update() {
-    return etch.update(this);
+    this.dirty = true;
+    if (this.visible) return etch.update(this);
   }
 
   destroy() {
