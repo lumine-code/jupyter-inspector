@@ -61,9 +61,4 @@
     font-family: var(--editor-font-family);
     padding: 0 0.5em 0.5em;
   }
-
-  /* Kernels colour their inspection output; keep it legible on any theme. */
-  span[style^="color"] {
-    color: var(--text-color-info) !important;
-  }
 }

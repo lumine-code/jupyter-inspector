@@ -447,6 +447,37 @@ describe("inspector result text rendering", () => {
     assert.equal(node.children[0].text, "ansi(Sign)");
     assert.equal(node.children[1].props.className, "output-truncated");
   });
+  it("themes only ANSI foreground runs without changing the provider's styles", () => {
+    const style = Object.freeze({ fontWeight: "bold", color: "red" });
+    const foreground = etch.dom.span({ style }, "name");
+    const background = etch.dom.span({ style: { backgroundColor: "yellow" } }, "value");
+    renderer = outputRenderer.consume({
+      truncateOutput: (text) => ({ text, truncated: false }),
+      ansiNodes: () => [foreground, " = ", background],
+    });
+    const result = {
+      render: () => renderResultText("name = value"),
+      update: () => etch.update(result),
+    };
+    etch.initialize(result);
+    try {
+      const { element } = result;
+      element.style.color = "rgb(80, 90, 100)";
+      window.attachToDOM(element);
+      const [name, value] = element.children;
+      assert.equal(element.textContent, "name = value");
+      for (const color of ["rgb(20, 40, 60)", "rgb(180, 200, 220)"]) {
+        element.style.setProperty("--text-color-info", color);
+        assert.equal(getComputedStyle(name).color, color);
+        assert.equal(getComputedStyle(name).fontWeight, "700");
+        assert.equal(getComputedStyle(value).color, "rgb(80, 90, 100)");
+        assert.equal(getComputedStyle(value).backgroundColor, "rgb(255, 255, 0)");
+      }
+      assert.equal(foreground.props.style, style);
+    } finally {
+      etch.destroySync(result);
+    }
+  });
   it("strips colour escapes without the service", () => {
     const esc = String.fromCharCode(27);
     const node = renderResultText(`${esc}[31mSignature:${esc}[39m np`);

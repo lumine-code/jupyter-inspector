@@ -5,6 +5,14 @@ const outputRenderer = require("./output-renderer");
 const InputBudget = require("./input-budget");
 const { EXPRESSION_LIMIT } = require("./inspector-store");
 
+// Apply the theme to explicit ANSI foregrounds here. Matching the style
+// attribute in CSS also makes Blink recheck unrelated editor style writes.
+function themeForeground(run) {
+  if (run?.tag !== "span" || !run.props?.style?.color) return run;
+  const style = { ...run.props.style, color: "var(--text-color-info)" };
+  return { ...run, props: { ...run.props, style } };
+}
+
 // The one representation the panel shows: the kernel's ANSI text/plain,
 // rendered in an ordinary div rather than a <pre>. UI themes style pre
 // globally (background, padding, its own overflow), which turned the result
@@ -14,9 +22,10 @@ function renderResultText(text) {
   const service = outputRenderer.get();
   if (service) {
     const { text: shown, truncated } = service.truncateOutput(text);
+    const runs = service.ansiNodes(shown);
     return (
       <div className="inspector-text">
-        {service.ansiNodes(shown)}
+        {Array.isArray(runs) ? runs.map(themeForeground) : runs}
         {truncated ? <div className="output-truncated">... output truncated</div> : null}
       </div>
     );
