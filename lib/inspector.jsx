@@ -13,8 +13,7 @@ function themeForeground(run) {
   return { ...run, props: { ...run.props, style } };
 }
 
-// The one representation the panel shows: the kernel's ANSI text/plain,
-// rendered in an ordinary div rather than a <pre>. UI themes style pre
+// Render ANSI text/plain in an ordinary div. UI themes style pre
 // globally (background, padding, its own overflow), which turned the result
 // into a scroll box of its own instead of letting .inspector-body scroll;
 // whitespace is preserved by the stylesheet instead.
@@ -35,6 +34,92 @@ function renderResultText(text) {
   // character in a regex literal is a lint error.
   const escapes = new RegExp(String.fromCharCode(27) + "\\[[0-9;]*m", "g");
   return <div className="inspector-text">{text.replace(escapes, "")}</div>;
+}
+
+// Only this mounted result owns the DOM and an outstanding conversion.
+// The store keeps the source so switching kernels releases the previous
+// SVGs. Documentation must never define macros in the REPL output session.
+class RichInspection {
+  constructor(props) {
+    etch.initialize(this);
+    this.update(props);
+  }
+
+  render() {
+    return <div className="inspector-markup" />;
+  }
+
+  update({ store, text, mime }) {
+    if (
+      this.store === store &&
+      this.text === text &&
+      this.mime === mime &&
+      !this.controller.signal.aborted
+    )
+      return;
+    this.controller?.abort();
+    this.store = store;
+    this.text = text;
+    this.mime = mime;
+    this.controller = new AbortController();
+    this.ready = this.renderSource(text, mime, this.controller.signal);
+  }
+
+  async renderSource(text, mime, signal) {
+    const element = this.element;
+    element.textContent = text.slice(0, 2048).toWellFormed();
+    element.setAttribute("aria-busy", "true");
+    try {
+      if (mime === "text/markdown") {
+        const markdown = lumine.tools.markdown;
+        const options = {
+          renderMode: "fragment",
+          html: false,
+          sanitize: true,
+          sanitizeAllowUnknownProtocols: false,
+          handleFrontMatter: false,
+          transformImageLinks: false,
+          transformNonFqdnLinks: false,
+          useTaskCheckbox: false,
+          // Kernel help must not fetch images in the background.
+          plugins: [(parser) => parser.disable("image")],
+        };
+        const html = markdown.mayContainMath(text)
+          ? await markdown.renderAsync(text, { ...options, math: true, signal })
+          : markdown.render(text, options);
+        if (!signal.aborted) element.innerHTML = html;
+      } else {
+        const math = lumine.tools.math;
+        const runs = await math.renderLatexRuns(text, { signal });
+        if (signal.aborted) return;
+        const document = element.ownerDocument;
+        const fragment = document.createDocumentFragment();
+        let deadline = performance.now() + 6;
+        for (const run of runs) {
+          if (performance.now() >= deadline) {
+            await new Promise((resolve) => setTimeout(resolve, 0));
+            if (signal.aborted) return;
+            deadline = performance.now() + 6;
+          }
+          fragment.append(math.createElement(run, { document }));
+        }
+        element.replaceChildren(fragment);
+      }
+    } catch {
+      if (!signal.aborted) element.textContent = text;
+    } finally {
+      if (!signal.aborted) element.removeAttribute("aria-busy");
+    }
+  }
+
+  cancel() {
+    this.controller.abort();
+  }
+
+  destroy() {
+    this.cancel();
+    return etch.destroy(this);
+  }
 }
 
 function renderMessage(children) {
@@ -182,7 +267,12 @@ class Inspector {
   watchCurrentKernel() {
     this.storeSubscription?.dispose();
     const store = this.session.storeFor();
-    this.storeSubscription = store ? store.onDidUpdate(() => etch.update(this)) : null;
+    if (this.refs.rich && this.refs.rich.store !== store) this.refs.rich.cancel();
+    this.storeSubscription = store?.onDidUpdate(() => {
+      const rich = this.refs.rich;
+      if (rich && (rich.text !== store.text || rich.mime !== store.mime)) rich.cancel();
+      etch.update(this);
+    });
     etch.update(this);
   }
 
@@ -227,7 +317,11 @@ class Inspector {
         tabIndex={-1}
         style={{ fontSize: resultFontSize() }}
       >
-        {renderResultText(store.text)}
+        {store.mime === "text/markdown" || store.mime === "text/latex" ? (
+          <RichInspection ref="rich" store={store} text={store.text} mime={store.mime} />
+        ) : (
+          renderResultText(store.text)
+        )}
       </div>
     );
   }
@@ -295,6 +389,7 @@ class Inspector {
   }
 
   destroy() {
+    this.refs.rich?.cancel();
     this.storeSubscription?.dispose();
     this.disposables.dispose();
     return etch.destroy(this);

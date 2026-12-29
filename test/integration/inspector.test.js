@@ -187,6 +187,25 @@ describe("inspector store", () => {
     assert.match(inspectedName, /^__jupyter_inspector_result_[A-Za-z0-9_]+$/);
     assert.equal(store.text, "Signature: make()(x)");
   });
+  it("scrubs the temporary name literally in rich inspection results", async () => {
+    const kernel = fakeKernel({
+      inspectReply: (name) => ({ found: true, data: { "text/markdown": ["**", name, "**"] } }),
+    });
+    const store = new InspectorStore(kernel);
+    try {
+      store.loadExpression('make("$&")');
+      await settle();
+      kernel.lastOnResults({ stream: "status", data: "ok" });
+      await settle();
+      assert.equal(store.mime, "text/markdown");
+      assert.equal(store.text, '**make("$&")**');
+      assert.equal(kernel.inspected.length, 1);
+      assert.equal(kernel.executed.length, 2);
+      assert.match(kernel.executed[1], /^globals\(\)\.pop/);
+    } finally {
+      store.destroy();
+    }
+  });
   it("surfaces an execution error instead of a result", async () => {
     const kernel = fakeKernel();
     const store = new InspectorStore(kernel);
@@ -407,6 +426,38 @@ describe("inspector session", () => {
     session.destroy();
     await settle();
   });
+  it("typesets only the current kernel's help and cancels work immediately on a kernel switch", async (t) => {
+    const provider = fakeProvider();
+    const session = new InspectorSession();
+    const a = fakeKernel();
+    const b = fakeKernel();
+    provider.active = a;
+    session.setProvider(provider);
+    const source = session.storeFor();
+    const first = Promise.withResolvers();
+    const markdown = t.mock.method(lumine.tools.markdown, "renderAsync", () => first.promise);
+    source.setText("$a$", "text/markdown");
+    const panel = new Inspector({ session });
+    try {
+      flush(panel);
+      assert.equal(markdown.mock.callCount(), 1);
+      const ready = panel.refs.rich.ready;
+      provider.setActive(b);
+      assert.equal(markdown.mock.calls[0].arguments[1].signal.aborted, true);
+      session.storeFor().setText("current B");
+      flush(panel);
+      first.resolve("<strong>retired A</strong>");
+      await ready;
+      assert.equal(panel.element.querySelector(".inspector-text").textContent, "current B");
+      source.setText("$inactive$", "text/markdown");
+      flush(panel);
+      assert.equal(markdown.mock.callCount(), 1);
+      assert.equal(a.inspected.length + b.inspected.length, 0);
+    } finally {
+      await panel.destroy();
+      session.destroy();
+    }
+  });
   it("drops the previous provider's stores and ignores its late events", async () => {
     const session = new InspectorSession();
     const first = fakeProvider();
@@ -579,6 +630,118 @@ describe("inspector panel", () => {
     assert.ok(
       component.element.querySelector(".inspector-result").textContent.includes("the docstring"),
     );
+  });
+  it("renders Markdown equations from the original inspect reply without loading HTML or images", async (t) => {
+    const render = t.mock.method(lumine.tools.markdown, "renderAsync");
+    store.kernel.inspectReply = () => ({
+      found: true,
+      data: {
+        "text/markdown": [
+          "**Value** $x_1$\n\n",
+          "$$\\frac{a}{b}$$\n\n",
+          "<script>raw</script> ![label](https://example.invalid/a.png)",
+        ],
+        "text/latex": "$z$",
+        "text/html": "<b>ignored</b>",
+        "text/plain": "fallback",
+      },
+    });
+    store.loadExpression("symbol");
+    await settle();
+    flush(component);
+    await component.refs.rich.ready;
+    const result = component.element.querySelector(".inspector-markup");
+    assert.equal(result.querySelector("strong").textContent, "Value");
+    assert.ok(result.querySelector(".lumine-math-inline svg path"));
+    assert.ok(result.querySelector(".lumine-math-display svg path"));
+    assert.equal(result.querySelector("script, img, b, [data-mjx-error]"), null);
+    assert.equal(result.hasAttribute("aria-busy"), false);
+    flush(component);
+    assert.equal(render.mock.callCount(), 1);
+    assert.equal(store.kernel.inspected.length, 1);
+    assert.deepEqual(store.kernel.executed, []);
+  });
+  it("typesets a LaTeX-only reply and treats its surrounding text as literal", async () => {
+    store.kernel.inspectReply = () => ({
+      found: true,
+      data: { "text/latex": ["<b>Label</b> $x", "^2$"] },
+    });
+    store.loadExpression("symbol");
+    await settle();
+    flush(component);
+    await component.refs.rich.ready;
+    assert.equal(store.error, null);
+    const result = component.element.querySelector(".inspector-markup");
+    assert.equal(result.querySelector("b"), null);
+    assert.match(result.textContent, /<b>Label<\/b>/);
+    assert.ok(result.querySelector('.lumine-math[data-tex="x^2"] svg path'));
+    assert.equal(store.kernel.inspected.length, 1);
+  });
+  it("keeps oversized rich input out of the parser and dollar signs literal in plain text", async (t) => {
+    const markdown = t.mock.method(lumine.tools.markdown, "renderAsync");
+    const latex = t.mock.method(lumine.tools.math, "renderLatexRuns");
+    store.kernel.inspectReply = () => ({
+      found: true,
+      data: {
+        "text/markdown": "$x$" + " ".repeat(1024 * 1024),
+        "text/latex": Array(100001).fill("$x$"),
+        "text/plain": "Cost $5 or $10 with $x$",
+      },
+    });
+    store.loadExpression("symbol");
+    await settle();
+    flush(component);
+    assert.equal(
+      component.element.querySelector(".inspector-text").textContent,
+      "Cost $5 or $10 with $x$",
+    );
+    assert.equal(markdown.mock.callCount(), 0);
+    assert.equal(latex.mock.callCount(), 0);
+  });
+  it("retires stale conversions, preserves replacements and cancels a closing pane", async (t) => {
+    const earlier = Promise.withResolvers();
+    const latest = Promise.withResolvers();
+    const requests = [];
+    t.mock.method(lumine.tools.markdown, "renderAsync", (source, { signal }) => {
+      requests.push(signal);
+      return source === "$a$" ? earlier.promise : latest.promise;
+    });
+    store.setText("$a$", "text/markdown");
+    flush(component);
+    const first = component.refs.rich.ready;
+    store.setText("$b$", "text/markdown");
+    assert.equal(requests[0].aborted, true);
+    flush(component);
+    latest.resolve("<strong>current</strong>");
+    await component.refs.rich.ready;
+    earlier.resolve("<strong>retired</strong>");
+    await first;
+    assert.equal(component.element.querySelector("strong").textContent, "current");
+    const waiting = Promise.withResolvers();
+    const render = t.mock.method(lumine.tools.math, "renderLatexRuns", () => waiting.promise);
+    store.setText("$z$", "text/latex");
+    flush(component);
+    const last = component.refs.rich.ready;
+    const signal = render.mock.calls[0].arguments[1].signal;
+    const destroyed = component.destroy();
+    component = null;
+    assert.equal(signal.aborted, true);
+    waiting.reject(new Error("retired"));
+    await Promise.all([last, destroyed]);
+  });
+  it("shows literal source if typesetting fails and recovers on the next answer", async (t) => {
+    t.mock.method(lumine.tools.math, "renderLatexRuns", async () => {
+      throw new Error("unavailable");
+    });
+    store.setText("<b>$x$</b>", "text/latex");
+    flush(component);
+    await component.refs.rich.ready;
+    const markup = component.element.querySelector(".inspector-markup");
+    assert.equal(markup.textContent, "<b>$x$</b>");
+    assert.equal(markup.querySelector("b"), null);
+    store.setText("ordinary docs");
+    flush(component);
+    assert.equal(component.element.querySelector(".inspector-text").textContent, "ordinary docs");
   });
   it("shows an error in place of a result", async () => {
     store.setError("No code to introspect!");
